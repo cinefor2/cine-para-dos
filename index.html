@@ -393,7 +393,12 @@
         timerDiag = setTimeout(() => {
             if (!conn || !conn.open) {
                 const abierto = peer && peer.open;
-                setEstado('error', abierto ? 'sin-respuesta-de-la-otra-persona (TURN/red)' : 'no-llega-al-servidor-de-señalización');
+                const host = (SERVIDOR_PEER && SERVIDOR_PEER.host) || '0.peerjs.com';
+                if (abierto) { setEstado('error', 'v3 sin-respuesta-de-la-otra-persona (TURN/red)'); return; }
+                setEstado('error', 'v3 no-llega-a-' + host + ' ...probando');
+                fetch('https://' + host + '/', { mode: 'no-cors', cache: 'no-store' })
+                    .then(() => setEstado('error', 'v3 ' + host + ': HTTP-ok pero WebSocket-bloqueado'))
+                    .catch(() => setEstado('error', 'v3 ' + host + ': HTTP-bloqueado'));
             }
         }, 45000);
     }
