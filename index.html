@@ -362,7 +362,7 @@
     /* Servidor propio de PeerJS (señalización). Si es null se usa el público
        0.peerjs.com, que puede no responder desde Rusia. Ejemplo tras desplegarlo:
        { host: 'mi-cine.onrender.com', port: 443, path: '/', secure: true } */
-    const SERVIDOR_PEER = null;
+    const SERVIDOR_PEER = { host: 'servidor-peerjs-cine.onrender.com', port: 443, path: '/', secure: true };
 
     const CONFIG_ICE = {
         iceServers: [
@@ -386,7 +386,7 @@
         return Object.assign({ config: CONFIG_ICE, debug: 1 }, SERVIDOR_PEER || {});
     }
 
-    /* Diagnóstico: si en 12 s no se abre la conexión con el servidor, lo mostramos en pantalla */
+    /* Diagnóstico: si en 45 s no se abre la conexión con el servidor, lo mostramos en pantalla */
     let timerDiag = null;
     function vigilarConexion() {
         clearTimeout(timerDiag);
@@ -395,7 +395,7 @@
                 const abierto = peer && peer.open;
                 setEstado('error', abierto ? 'sin-respuesta-de-la-otra-persona (TURN/red)' : 'no-llega-al-servidor-de-señalización');
             }
-        }, 12000);
+        }, 45000);
     }
 
     function enviar(msg) {
