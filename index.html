@@ -435,16 +435,47 @@
         setTimeout(() => { reiniciando = false; iniciar(); }, 1500 + Math.random() * 1500);
     }
 
+    /* ¿Ya están conectados los dos entre sí? (la conexión directa no depende del servidor) */
+    function conectadosEntreSi() { return !!(conn && conn.open); }
+
+    /* Si se cae la conexión con el servidor pero ustedes siguen conectados, NO se destruye nada:
+       solo se vuelve a registrar en el servidor, con 3 s de espera entre intentos. */
+    function reintentarServidor(p) {
+        if (p._reintento) return;
+        p._reintento = setTimeout(() => {
+            p._reintento = null;
+            if (peer !== p || p.destroyed || !p.disconnected) return;
+            try { p.reconnect(); } catch (e) {}
+        }, 3000);
+    }
+
+    /* El plan gratis de Render duerme el servidor tras 15 min sin tráfico HTTP (los WebSocket no cuentan).
+       Mientras la página esté abierta, se le hace una petición cada 4 min para que no se duerma. */
+    function mantenerServidorDespierto() {
+        if (!SERVIDOR_PEER || !SERVIDOR_PEER.host) return;
+        const puerto = SERVIDOR_PEER.port && SERVIDOR_PEER.port !== 443 && SERVIDOR_PEER.port !== 80 ? ':' + SERVIDOR_PEER.port : '';
+        const url = (SERVIDOR_PEER.secure ? 'https://' : 'http://') + SERVIDOR_PEER.host + puerto + '/';
+        const ping = () => { try { fetch(url, { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} };
+        ping();
+        setInterval(ping, 4 * 60 * 1000);
+    }
+    mantenerServidorDespierto();
+
     function unirseComoInvitado() {
         setEstado('buscando');
         const p = new Peer(opcionesPeer());
         vigilarConexion();
         peer = p;
-        p.on('open', () => configurarConexion(p.connect(SALA, { reliable: true })));
-        p.on('disconnected', () => { try { p.reconnect(); } catch (e) {} });
+        p.on('open', () => {
+            if (conectadosEntreSi()) return; // re-registro en el servidor: ya hay conexión, no crear otra
+            configurarConexion(p.connect(SALA, { reliable: true }));
+        });
+        p.on('disconnected', () => reintentarServidor(p));
         p.on('error', err => {
             if (err.type === 'peer-unavailable') {
                 reiniciar();
+            } else if (conectadosEntreSi()) {
+                reintentarServidor(p); // falla del servidor, pero siguen conectados: se ignora
             } else {
                 setEstado('error', err.type);
             }
@@ -456,16 +487,22 @@
         const p = new Peer(SALA, opcionesPeer());
         vigilarConexion();
         peer = p;
-        p.on('open', () => { clearTimeout(timerDiag); setEstado('esperando'); });
+        p.on('open', () => {
+            clearTimeout(timerDiag);
+            if (!conectadosEntreSi()) setEstado('esperando');
+        });
         p.on('connection', configurarConexion);
-        p.on('disconnected', () => { try { p.reconnect(); } catch (e) {} });
+        p.on('disconnected', () => reintentarServidor(p));
         p.on('error', err => {
             if (err.type === 'unavailable-id') {
                 try { p.destroy(); } catch (e) {}
                 unirseComoInvitado();
             } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
+                if (conectadosEntreSi()) { reintentarServidor(p); return; } // NO destruir: así no se corta la película
                 setEstado('error', err.type);
                 reiniciar();
+            } else if (conectadosEntreSi()) {
+                reintentarServidor(p);
             } else {
                 setEstado('error', err.type);
             }
